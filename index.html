@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="自动同步 GitHub 仓库文件生成的导航页">
+<title>仓库导航</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235b9dff'/%3E%3Crect x='8' y='8' width='7' height='7' rx='2' fill='%23fff'/%3E%3Crect x='17' y='8' width='7' height='7' rx='2' fill='%23fff' opacity='.75'/%3E%3Crect x='8' y='17' width='7' height='7' rx='2' fill='%23fff' opacity='.75'/%3E%3Crect x='17' y='17' width='7' height='7' rx='2' fill='%23fff' opacity='.5'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0a0c11;
+    --panel: rgba(19, 23, 32, .86);
+    --panel-2: #1a1f2b;
+    --border: #262d3b;
+    --border-hi: #364156;
+    --text: #e9edf5;
+    --muted: #8d98ad;
+    --muted-2: #6b768b;
+    --accent: #5b9dff;
+    --accent-soft: rgba(91, 157, 255, .14);
+    --danger: #ff6b7a;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: #0a0c11;
+    background-image:
+      radial-gradient(1100px 520px at 78% -8%, rgba(91, 157, 255, .13), transparent 62%),
+      radial-gradient(800px 460px at -8% 105%, rgba(124, 92, 255, .10), transparent 60%);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; }
+  a { color: inherit; text-decoration: none; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  /* 顶部栏 */
+  .topbar {
+    max-width: 1120px; margin: 0 auto; padding: 22px 28px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 13px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px; flex-shrink: 0;
+    background: linear-gradient(140deg, #5b9dff, #7c5cff 70%);
+    display: grid; place-items: center; color: #fff;
+    box-shadow: 0 8px 24px rgba(91, 157, 255, .35), inset 0 1px 0 rgba(255, 255, 255, .35);
+  }
+  .logo svg { width: 22px; height: 22px; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: .2px; }
+  .brand p { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .sync-state { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+  .sync-state .dot { width: 7px; height: 7px; border-radius: 50%; background: #3ddc97; box-shadow: 0 0 8px rgba(61, 220, 151, .8); flex-shrink: 0; }
+  .sync-state.loading .dot { background: var(--accent); box-shadow: 0 0 8px rgba(91, 157, 255, .8); animation: pulse 1s ease infinite; }
+  .sync-state.error .dot { background: var(--danger); box-shadow: 0 0 8px rgba(255, 107, 122, .8); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+  .btn {
+    appearance: none; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    font-size: 12.5px; font-weight: 500; padding: 7px 13px; border-radius: 10px; line-height: 1.2;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    transition: all .15s ease;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--border-hi); background: #1f2533; }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .btn.primary {
+    background: linear-gradient(135deg, #4f93ff, #6a7dff); border-color: transparent; color: #fff;
+    box-shadow: 0 6px 18px rgba(79, 147, 255, .3);
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #4f93ff, #6a7dff); }
+  .btn.small { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+  .btn.spinning .refresh-icon { animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 主体 */
+  .layout { max-width: 1120px; margin: 0 auto; padding: 0 28px 44px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* 仓库信息 */
+  .hero {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 20px;
+    padding: 22px 24px 20px; position: relative; overflow: hidden;
+  }
+  .hero::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(520px 200px at 88% -30%, rgba(91, 157, 255, .16), transparent 70%);
+  }
+  .hero > * { position: relative; z-index: 1; }
+  .repo-line { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .repo-owner { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; color: var(--muted); }
+  .repo-name { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .2px; line-height: 1.25; word-break: break-word; }
+  .branch-chip {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px; color: #9dc0ff;
+    background: var(--accent-soft); border: 1px solid rgba(91, 157, 255, .28);
+    padding: 2px 9px; border-radius: 20px; align-self: center;
+  }
+  .hero-desc { margin: 9px 0 0; font-size: 13.5px; color: #a7b1c4; max-width: 680px; line-height: 1.6; }
+  .hero-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .meta-chip {
+    font-size: 11.5px; color: var(--muted); background: rgba(255, 255, 255, .035);
+    border: 1px solid rgba(255, 255, 255, .065); padding: 3px 10px; border-radius: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 提示条 */
+  .banner {
+    display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 12px;
+    background: rgba(251, 191, 36, .08); border: 1px solid rgba(251, 191, 36, .25);
+    color: #f3d68c; font-size: 12.5px;
+  }
+  .banner-icon { display: grid; place-items: center; flex-shrink: 0; }
+  .banner-icon svg { width: 16px; height: 16px; color: var(--warn); }
+  .banner-text { flex: 1; line-height: 1.55; word-break: break-word; }
+  .banner .btn { flex-shrink: 0; }
+
+  /* 文件区 */
+  .files-section { display: flex; flex-direction: column; gap: 13px; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 2px 4px 0; }
+  .section-title-wrap { display: flex; align-items: baseline; gap: 9px; }
+  .section-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .section-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .search-box { position: relative; width: 264px; max-width: 100%; }
+  .search-box svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--muted-2); pointer-events: none; }
+  .search-box input {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 36px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(255, 255, 255, .03); color: var(--text);
+    font-size: 12.5px; padding: 0 12px 0 33px; outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .search-box input::placeholder { color: var(--muted-2); }
+  .search-box input:focus { border-color: rgba(91, 157, 255, .55); box-shadow: 0 0 0 3px rgba(91, 157, 255, .14); }
+  .search-box input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+
+  /* 卡片 */
+  .card {
+    position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+    padding: 16px 16px 14px; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease, background .18s ease;
+  }
+  .card:hover {
+    transform: translateY(-3px); border-color: rgba(91, 157, 255, .45); background: #151a25;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, .42), 0 0 0 1px rgba(91, 157, 255, .1);
+  }
+  .card-main { position: absolute; inset: 0; z-index: 1; border-radius: 16px; }
+  .card-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card-top { display: flex; align-items: center; gap: 12px; padding-right: 30px; }
+  .file-icon {
+    width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
+    display: grid; place-items: center; transition: transform .18s ease;
+  }
+  .card:hover .file-icon { transform: scale(1.06); }
+  .file-icon svg { width: 20px; height: 20px; }
+  .file-icon.html { color: #7fb4ff; background: rgba(91, 157, 255, .14); border: 1px solid rgba(91, 157, 255, .22); }
+  .file-icon.doc { color: #b7a4ff; background: rgba(167, 139, 250, .13); border: 1px solid rgba(167, 139, 250, .22); }
+  .file-icon.img { color: #4ade9f; background: rgba(52, 211, 153, .12); border: 1px solid rgba(52, 211, 153, .22); }
+  .file-icon.archive { color: #fcd34d; background: rgba(251, 191, 36, .12); border: 1px solid rgba(251, 191, 36, .22); }
+  .file-icon.code { color: #67e8f9; background: rgba(34, 211, 238, .11); border: 1px solid rgba(34, 211, 238, .22); }
+  .file-icon.cursor { color: #ff7fae; background: rgba(255, 77, 141, .12); border: 1px solid rgba(255, 77, 141, .24); }
+  .file-icon.default { color: #a3adc2; background: rgba(148, 163, 184, .12); border: 1px solid rgba(148, 163, 184, .2); }
+  .card-title-wrap { min-width: 0; }
+  .card-name {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text);
+  }
+  .card-dir {
+    margin-top: 2px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px;
+    color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-desc {
+    margin: 12px 0 0; font-size: 12.5px; line-height: 1.65; color: #a7b1c4; min-height: 41px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card-desc.empty { color: var(--muted-2); }
+  .card-foot {
+    display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 11px;
+    border-top: 1px solid rgba(255, 255, 255, .055);
+  }
+  .tag {
+    font-size: 10.5px; font-weight: 600; letter-spacing: .3px; padding: 2px 8px; border-radius: 20px;
+    background: rgba(255, 255, 255, .05); color: var(--muted); border: 1px solid rgba(255, 255, 255, .06);
+    white-space: nowrap;
+  }
+  .card-size { font-size: 11.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .open-hint {
+    margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px;
+    transition: color .15s ease, gap .15s ease; white-space: nowrap;
+  }
+  .open-hint svg { width: 13px; height: 13px; }
+  .card:hover .open-hint { color: #9dc0ff; gap: 6px; }
+  .card-gh {
+    position: absolute; top: 13px; right: 13px; z-index: 2; width: 27px; height: 27px; border-radius: 8px;
+    display: grid; place-items: center; color: var(--muted-2); transition: all .15s ease;
+  }
+  .card-gh:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+  .card-gh svg { width: 14px; height: 14px; }
+
+  /* 状态面板 */
+  .state-panel {
+    grid-column: 1 / -1; text-align: center; padding: 46px 20px;
+    border: 1px dashed var(--border-hi); border-radius: 16px; background: rgba(255, 255, 255, .015);
+  }
+  .state-icon {
+    width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 14px;
+    display: grid; place-items: center; color: var(--muted);
+    background: rgba(255, 255, 255, .04); border: 1px solid var(--border);
+  }
+  .state-icon svg { width: 22px; height: 22px; }
+  .state-icon.error { color: var(--danger); background: rgba(255, 107, 122, .1); border-color: rgba(255, 107, 122, .3); }
+  .state-title { font-size: 14px; font-weight: 600; word-break: break-word; }
+  .state-desc { margin: 5px auto 0; font-size: 12.5px; color: var(--muted); max-width: 460px; word-break: break-word; line-height: 1.6; }
+  .state-panel .btn { margin-top: 14px; }
+
+  /* 骨架屏 */
+  .card.skeleton { pointer-events: none; }
+  .sk {
+    background: linear-gradient(90deg, #1a2030 25%, #242c3f 37%, #1a2030 63%);
+    background-size: 400% 100%; animation: shimmer 1.4s ease infinite; border-radius: 8px;
+  }
+  @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+  .sk-top { display: flex; gap: 12px; align-items: center; margin-bottom: 17px; }
+  .sk-icon { width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0; }
+  .sk-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+  .sk-line { display: block; height: 11px; margin-top: 8px; }
+  .sk-lines .sk-line { margin-top: 0; }
+  .w20 { width: 20%; } .w35 { width: 35%; } .w60 { width: 60%; } .w75 { width: 75%; } .w90 { width: 90%; }
+  .sk-foot { display: flex; gap: 8px; align-items: center; margin-top: 17px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .05); }
+  .sk-pill { width: 54px; height: 16px; border-radius: 10px; }
+  .sk-foot .sk-line { margin-top: 0; }
+
+  .footer {
+    display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 4px 4px 0; font-size: 11.5px; color: var(--muted-2);
+  }
+
+  @media (max-width: 760px) {
+    .topbar { padding: 16px 16px 12px; }
+    .layout { padding: 0 14px 32px; gap: 14px; }
+    .hero { padding: 18px 16px 16px; border-radius: 16px; }
+    .repo-name { font-size: 22px; }
+    .cards { grid-template-columns: 1fr; }
+    .search-box { width: 100%; }
+    .section-head { align-items: stretch; }
+    .sync-state { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="2" fill="currentColor"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="2" fill="currentColor" opacity=".7"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="2" fill="currentColor" opacity=".7"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="2" fill="currentColor" opacity=".45"/></svg>
+    </div>
+    <div>
+      <h1>仓库导航</h1>
+      <p>自动同步 GitHub 仓库文件生成</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="sync-state" id="syncState"><span class="dot"></span><span id="syncStateText">正在同步…</span></span>
+    <a class="btn" id="repoLink" href="#" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.36 9.36 0 015 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0022 12.26C22 6.58 17.52 2 12 2z"/></svg>
+      GitHub 仓库
+    </a>
+    <button class="btn primary" id="refreshBtn" type="button" title="重新从 GitHub 同步文件列表">
+      <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      <span id="refreshLabel">同步</span>
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="hero">
+    <div class="repo-line">
+      <span class="repo-owner" id="repoOwner"></span>
+      <h2 class="repo-name" id="repoName">仓库导航</h2>
+      <span class="branch-chip" id="branchChip" hidden></span>
+    </div>
+    <p class="hero-desc" id="heroDesc">从 GitHub 仓库自动同步的文件导航，点击卡片即可打开对应文件。</p>
+    <div class="hero-meta" id="heroMeta"></div>
+  </section>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="files-section">
+    <div class="section-head">
+      <div class="section-title-wrap">
+        <h3>全部文件</h3>
+        <span class="section-count" id="sectionCount"></span>
+      </div>
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="searchInput" type="search" placeholder="搜索文件名或描述…（按 / 聚焦）" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <footer class="footer">
+    <span>数据通过 GitHub API 自动同步，仅缓存在本地浏览器 · 每 5 分钟自动更新</span>
+    <span id="footerSync"></span>
+  </footer>
+</main>
+
+<noscript>
+  <p style="text-align:center;color:#8d98ad;padding:20px">此页面需要启用 JavaScript 才能同步 GitHub 仓库内容。</p>
+</noscript>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ================= 配置 ================= */
+  // 部署到 GitHub Pages 时会自动识别仓库；也可以直接用 ?repo=owner/repo&branch=main 指定
+  const CONFIG = { owner: 'MAO486', repo: 'cangku', branch: '' };
+  const API = 'https://api.github.com';
+  const RAW = 'https://raw.githubusercontent.com';
+  const CACHE_TTL = 5 * 60 * 1000;
+  const CACHE_VERSION = 1;
+  const MAX_MD_FILES = 6;
+
+  /* ================= 基础工具 ================= */
+  const $ = (sel) => document.querySelector(sel);
+  const make = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  };
+  const formatBytes = (n) => {
+    if (n == null || isNaN(n)) return '';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1048576).toFixed(2)} MB`;
+  };
+  const formatTime = (ts) => {
+    try {
+      const d = new Date(ts);
+      const now = new Date();
+      const hms = d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (d.toDateString() === now.toDateString()) return hms;
+      return `${d.getMonth() + 1}月${d.getDate()}日 ${hms.slice(0, 5)}`;
+    } catch (err) { return ''; }
+  };
+  const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+
+  /* ================= Markdown 解析 ================= */
+  const FILE_EXTS = new Set([
+    'html', 'htm', 'md', 'markdown', 'txt', 'pdf', 'zip', 'rar', '7z', 'tar', 'gz',
+    'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'cur', 'ani', 'bmp',
+    'js', 'mjs', 'ts', 'jsx', 'tsx', 'vue', 'css', 'json', 'xml', 'csv', 'py', 'sh',
+    'bat', 'exe', 'apk', 'mp3', 'mp4', 'webm', 'mov', 'doc', 'docx', 'xls', 'xlsx',
+    'ppt', 'pptx', 'yml', 'yaml', 'toml', 'ini', 'php', 'sql', 'wasm', 'psd', 'ai',
+  ]);
+
+  function normalizeRef(raw) {
+    let t = String(raw || '').trim();
+    if (!t) return '';
+    t = t.replace(/^<|>$/g, '').trim();
+    t = t.split('#')[0].split('?')[0].trim();
+    if (!t || t.length > 200) return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return ''; // 排除 http:、mailto: 等链接
+    t = t.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    return t;
+  }
+
+  // 判断一段文本是否像仓库里的文件（结合真实文件树 + 扩展名白名单）
+  function isFileRef(raw, known) {
+    const t = normalizeRef(raw);
+    if (!t) return '';
+    if (known) {
+      if (known.byPath.has(t)) return t;
+      if (known.byLower.has(t.toLowerCase())) return t;
+    }
+    const base = t.split('/').pop();
+    if (!base || base.startsWith('.')) return '';
+    const m = /\.([A-Za-z0-9]{1,6})$/.exec(base);
+    if (!m || !FILE_EXTS.has(m[1].toLowerCase())) return '';
+    if (!/^[\w\u4e00-\u9fff][\w\u4e00-\u9fff .()（）\-/]*$/.test(t)) return '';
+    return t;
+  }
+
+  function findRefsInLine(line, known) {
+    const refs = [];
+    const occupied = [];
+    const overlaps = (s, e) => occupied.some(([a, b]) => s < b && e > a);
+    let m;
+
+    // 1. 行内代码 `file.html`
+    const codeRe = /`([^`\n]+)`/g;
+    while ((m = codeRe.exec(line))) {
+      const start = m.index;
+      const end = start + m[0].length;
+      occupied.push([start, end]);
+      const token = isFileRef(m[1], known);
+      if (token) refs.push({ start, end, token });
+    }
+    // 2. Markdown 链接 [file.html](./file.html)
+    const linkRe = /\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+    while ((m = linkRe.exec(line))) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (overlaps(start, end)) continue;
+      occupied.push([start, end]);
+      const token = isFileRef(m[2], known) || isFileRef(m[1], known);
+      if (token) refs.push({ start, end, token });
+    }
+    // 3. 粗体 **file.html** / __file.html__
+    const boldRe = /\*\*([^*\n]+)\*\*|__([^_\n]+)__/g;
+    while ((m = boldRe.exec(line))) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (overlaps(start, end)) continue;
+      const token = isFileRef(m[1] || m[2], known);
+      if (token) {
+        occupied.push([start, end]);
+        refs.push({ start, end, token });
+      }
+    }
+    // 4. 纯文本文件名（仅当本行没有其它形式的引用时）
+    if (!refs.length) {
+      const bareRe = /([A-Za-z0-9_][A-Za-z0-9_.\-]*\.[A-Za-z0-9]{1,6})(?=$|[^A-Za-z0-9_.\-])/g;
+      while ((m = bareRe.exec(line))) {
+        const start = m.index;
+        const end = start + m[1].length;
+        const prev = start > 0 ? line[start - 1] : '';
+        if (prev && /[/:@]/.test(prev)) continue; // 跳过 URL 的一部分
+        const token = isFileRef(m[1], known);
+        if (token) refs.push({ start, end, token });
+      }
+    }
+    refs.sort((a, b) => a.start - b.start);
+    return refs;
+  }
+
+  function cleanDescription(s) {
+    let d = String(s || '').trim();
+    if (!d) return '';
+    d = d.replace(/^[\s:：\-–—|｜,，。.、]+/, '');
+    d = d.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    d = d.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    d = d.replace(/\*\*([^*]+)\*\*/g, '$1');
+    d = d.replace(/__([^_]+)__/g, '$1');
+    d = d.replace(/`([^`]+)`/g, '$1');
+    d = d.replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2');
+    d = d.replace(/<[^>]+>/g, '');
+    d = d.replace(/[\s|｜]+$/, '');
+    d = d.replace(/[\s\-–—:：,，]+$/, '');
+    d = d.replace(/\s+/g, ' ').trim();
+    return d;
+  }
+
+  function lookAheadDescription(lines, start, known) {
+    const parts = [];
+    for (let i = start; i < lines.length && parts.length < 2; i++) {
+      const t = lines[i].trim();
+      if (!t) break;
+      if (/^(```|~~~|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|([-*_]\s*){3,}$)/.test(t)) break;
+      if (findRefsInLine(t, known).length) break;
+      parts.push(t);
+    }
+    return cleanDescription(parts.join(' '));
+  }
+
+  // 从一段 Markdown 中提取 [{ token, description }]
+  function parseMarkdownDoc(text, known) {
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    const entries = [];
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (/^(```|~~~)/.test(trimmed)) { inFence = !inFence; continue; }
+      if (inFence || !trimmed) continue;
+      if (/^([-*_]\s*){3,}$/.test(trimmed)) continue; // 分隔线
+      if (/^>\s?/.test(trimmed)) continue; // 引用块（如标语）
+      const isHeading = /^#{1,6}\s/.test(trimmed);
+      const refs = findRefsInLine(trimmed, known);
+      if (!refs.length) continue;
+      if (isHeading) {
+        for (const ref of refs) {
+          entries.push({ token: ref.token, description: lookAheadDescription(lines, i + 1, known) });
+        }
+        continue;
+      }
+      for (let k = 0; k < refs.length; k++) {
+        const cur = refs[k];
+        const next = refs[k + 1];
+        let desc = cleanDescription(trimmed.slice(cur.end, next ? next.start : trimmed.length));
+        if (!desc && refs.length === 1) desc = lookAheadDescription(lines, i + 1, known);
+        entries.push({ token: cur.token, description: desc });
+      }
+    }
+    return entries;
+  }
+
+  /* ================= 文件树与视图构建 ================= */
+  const TYPE_MAP = {
+    html: { label: 'HTML', cls: 'html' }, htm: { label: 'HTML', cls: 'html' },
+    md: { label: 'Markdown', cls: 'doc' }, markdown: { label: 'Markdown', cls: 'doc' },
+    txt: { label: '文本', cls: 'doc' }, pdf: { label: 'PDF', cls: 'doc' },
+    csv: { label: 'CSV', cls: 'doc' },
+    png: { label: '图片', cls: 'img' }, jpg: { label: '图片', cls: 'img' }, jpeg: { label: '图片', cls: 'img' },
+    gif: { label: '图片', cls: 'img' }, webp: { label: '图片', cls: 'img' }, svg: { label: '图片', cls: 'img' },
+    ico: { label: '图片', cls: 'img' }, bmp: { label: '图片', cls: 'img' },
+    zip: { label: '压缩包', cls: 'archive' }, rar: { label: '压缩包', cls: 'archive' }, '7z': { label: '压缩包', cls: 'archive' },
+    tar: { label: '压缩包', cls: 'archive' }, gz: { label: '压缩包', cls: 'archive' },
+    cur: { label: '光标', cls: 'cursor' }, ani: { label: '光标', cls: 'cursor' },
+    js: { label: 'JavaScript', cls: 'code' }, mjs: { label: 'JavaScript', cls: 'code' },
+    ts: { label: 'TypeScript', cls: 'code' }, jsx: { label: 'React', cls: 'code' }, tsx: { label: 'React', cls: 'code' },
+    css: { label: 'CSS', cls: 'code' }, json: { label: 'JSON', cls: 'code' }, xml: { label: 'XML', cls: 'code' },
+    py: { label: 'Python', cls: 'code' }, sh: { label: 'Shell', cls: 'code' }, php: { label: 'PHP', cls: 'code' },
+    yml: { label: 'YAML', cls: 'code' }, yaml: { label: 'YAML', cls: 'code' },
+  };
+  function fileTypeOf(ext) {
+    if (TYPE_MAP[ext]) return TYPE_MAP[ext];
+    return { label: ext ? ext.toUpperCase() : '文件', cls: 'default' };
+  }
+
+  function buildKnown(tree) {
+    const byPath = new Set();
+    const byLower = new Map();
+    for (const node of tree) {
+      if (node.type !== 'blob' || !node.path) continue;
+      byPath.add(node.path);
+      const lower = node.path.toLowerCase();
+      if (!byLower.has(lower)) byLower.set(lower, node.path);
+    }
+    return { byPath, byLower };
+  }
+
+  function resolveToken(token, known) {
+    if (!token) return null;
+    if (known.byPath.has(token)) return token;
+    const lower = token.toLowerCase();
+    if (known.byLower.has(lower)) return known.byLower.get(lower);
+    const suffix = '/' + lower;
+    let match = null;
+    for (const [l, original] of known.byLower) {
+      if (l.endsWith(suffix)) {
+        if (match) return null; // 多个同名文件无法确定
+        match = original;
+      }
+    }
+    return match;
+  }
+
+  function getCurrentPageName() {
+    if (typeof location === 'undefined') return '';
+    try {
+      let seg = location.pathname.split('/').filter(Boolean).pop() || '';
+      if (location.pathname.endsWith('/')) seg = 'index.html';
+      const name = decodeURIComponent(seg);
+      return /\.html?$/i.test(name) ? name : '';
+    } catch (err) { return ''; }
+  }
+
+  function isExcludedPath(path, pageFile) {
+    const segs = path.split('/');
+    if (segs.some((s) => s.startsWith('.'))) return true; // 隐藏文件/目录
+    if (segs.length > 1) return false;
+    const lower = segs[0].toLowerCase();
+    if (/^readme(\.(md|markdown|txt))?$/.test(lower)) return true;
+    if (/^license(\.(md|txt))?$/.test(lower)) return true;
+    if (['cname', '_config.yml', 'package.json', 'package-lock.json'].includes(lower)) return true;
+    if (pageFile && lower === pageFile.toLowerCase()) return true; // 导航页自身
+    return false;
+  }
+
+  function makeFile(path, size, description, mentioned) {
+    const name = path.split('/').pop();
+    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+    return {
+      path, name, dir,
+      size: typeof size === 'number' ? size : null,
+      ext,
+      description: description || '',
+      mentioned: !!mentioned,
+      type: fileTypeOf(ext),
+    };
+  }
+
+  // 将抓取结果整理成页面渲染所需的数据
+  function buildView(data, target) {
+    const tree = Array.isArray(data.tree) ? data.tree : null;
+    const known = tree ? buildKnown(tree) : null;
+    const descMap = new Map(); // lowerPath -> description
+    const orderList = [];
+
+    for (const doc of data.docs || []) {
+      const entries = parseMarkdownDoc(doc.text, known);
+      for (const e of entries) {
+        const resolved = known ? resolveToken(e.token, known) : e.token;
+        if (!resolved) continue;
+        const key = resolved.toLowerCase();
+        if (descMap.has(key)) {
+          if (!descMap.get(key) && e.description) descMap.set(key, e.description);
+          continue;
+        }
+        descMap.set(key, e.description || '');
+        orderList.push(resolved);
+      }
+    }
+
+    const orderIndex = new Map(orderList.map((p, i) => [p.toLowerCase(), i]));
+    const pageFile = getCurrentPageName();
+    const files = [];
+
+    if (known) {
+      for (const node of tree) {
+        if (node.type !== 'blob' || !node.path) continue;
+        if (isExcludedPath(node.path, pageFile)) continue;
+        const key = node.path.toLowerCase();
+        files.push(makeFile(node.path, node.size, descMap.get(key) || '', orderIndex.has(key)));
+      }
+    } else {
+      // 没有文件树时，只展示 Markdown 中提到的文件
+      for (const p of orderList) {
+        if (isExcludedPath(p, pageFile)) continue;
+        files.push(makeFile(p, null, descMap.get(p.toLowerCase()) || '', true));
+      }
+    }
+
+    files.sort((a, b) => {
+      const ia = orderIndex.has(a.path.toLowerCase()) ? orderIndex.get(a.path.toLowerCase()) : Infinity;
+      const ib = orderIndex.has(b.path.toLowerCase()) ? orderIndex.get(b.path.toLowerCase()) : Infinity;
+      if (ia !== ib) return ia - ib;
+      return a.path.localeCompare(b.path, 'zh-Hans-CN', { numeric: true });
+    });
+
+    return {
+      owner: target.owner,
+      repo: target.repo,
+      branch: data.branch || target.branch || 'main',
+      meta: data.meta || null,
+      files,
+      apiError: data.apiError || null,
+      syncedAt: data.syncedAt || Date.now(),
+      fromReadmeOnly: !known,
+    };
+  }
+
+  /* ================= 图标 ================= */
+  const ICON = {
+    html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M6.4 6.5h.01M9 6.5h.01"/></svg>',
+    doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
+    img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16.5l-4.6-4.6L7 21"/></svg>',
+    archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5L12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 8L4 12l4.5 4"/><path d="M15.5 8L20 12l-4.5 4"/><path d="M13.2 5.5l-2.4 13"/></svg>',
+    cursor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.2l12.4 9.2-5.8 1.1 3.3 6.5-2.7 1.3-3.3-6.6-3.9 3.6V3.2z"/></svg>',
+    default: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"/><path d="M14 3v5h5"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>',
+    ghArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l9.5 16.5h-19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.2h.01"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  };
+
+  /* ================= 状态 ================= */
+  const state = {
+    target: null,
+    view: null,
+    loading: false,
+    error: null,
+    query: '',
+  };
+
+  /* ================= 仓库定位 ================= */
+  function detectTarget() {
+    let owner = CONFIG.owner;
+    let repo = CONFIG.repo;
+    let branch = CONFIG.branch;
+    try {
+      const params = new URLSearchParams(location.search);
+      const qRepo = params.get('repo');
+      if (qRepo && /^[\w.-]+\/[\w.-]+$/.test(qRepo)) {
+        [owner, repo] = qRepo.split('/');
+      } else {
+        const m = /^([\w-]+)\.github\.io$/i.exec(location.hostname);
+        if (m) {
+          const seg = location.pathname.split('/').filter(Boolean)[0];
+          if (seg) {
+            owner = m[1];
+            repo = decodeURIComponent(seg);
+          }
+        }
+      }
+      if (params.get('branch')) branch = params.get('branch');
+    } catch (err) { /* 使用默认配置 */ }
+    // 与默认配置为同一仓库时沿用配置里的字母大小写，显示更美观
+    if (owner.toLowerCase() === CONFIG.owner.toLowerCase()) owner = CONFIG.owner;
+    if (repo.toLowerCase() === CONFIG.repo.toLowerCase()) repo = CONFIG.repo;
+    return { owner, repo, branch };
+  }
+
+  /* ================= 网络 ================= */
+  async function ghJson(url) {
+    let res;
+    try {
+      res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    } catch (err) {
+      throw new Error('网络请求失败，请检查网络连接');
+    }
+    if (res.ok) return await res.json();
+    const remaining = res.headers.get('x-ratelimit-remaining');
+    if ((res.status === 403 || res.status === 429) && remaining === '0') {
+      const reset = parseInt(res.headers.get('x-ratelimit-reset') || '0', 10) * 1000;
+      const timeStr = reset ? new Date(reset).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+      throw new Error(`GitHub API 请求次数已达上限${timeStr ? `，将在 ${timeStr} 后恢复` : ''}`);
+    }
+    if (res.status === 404) throw new Error('仓库不存在，或为私有仓库');
+    throw new Error(`GitHub API 返回错误（HTTP ${res.status}）`);
+  }
+
+  function mdPriority(p) {
+    const lower = p.toLowerCase();
+    if (lower === 'readme.md' || lower === 'readme.markdown') return 0;
+    if (!p.includes('/')) return 1;
+    if (lower.startsWith('docs/')) return 2;
+    return 3;
+  }
+
+  async function fetchRepoData(target) {
+    const base = `${API}/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
+    let meta = null;
+    let apiError = null;
+    let tree = null;
+    try {
+      meta = await ghJson(base);
+    } catch (err) {
+      apiError = err;
+    }
+    const branch = target.branch || (meta && meta.default_branch) || 'main';
+    if (meta) {
+      try {
+        const res = await ghJson(`${base}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+        tree = Array.isArray(res.tree) ? res.tree : [];
+      } catch (err) {
+        apiError = apiError || err;
+      }
+    }
+
+    // 读取 Markdown 文档（raw.githubusercontent.com 不受 API 限流）
+    const mdPaths = [];
+    if (tree) {
+      const blobs = tree.filter((n) => n.type === 'blob' && n.path && /\.(md|markdown)$/i.test(n.path) &&
+        !n.path.split('/').some((seg) => seg.startsWith('.')));
+      blobs.sort((a, b) => mdPriority(a.path) - mdPriority(b.path) || a.path.localeCompare(b.path));
+      for (const b of blobs.slice(0, MAX_MD_FILES)) mdPaths.push(b.path);
+    }
+    if (!mdPaths.length) mdPaths.push('README.md', 'readme.md');
+
+    const rawBase = `${RAW}/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/${encodeURIComponent(branch)}/`;
+    const docs = [];
+    for (const p of mdPaths) {
+      try {
+        const url = rawBase + encodePath(p) + `?t=${Date.now()}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) docs.push({ path: p, text: await res.text() });
+      } catch (err) { /* 忽略单个文档读取失败 */ }
+    }
+
+    if (!tree && !docs.length) throw apiError || new Error('无法获取仓库数据，请稍后重试');
+    return {
+      meta,
+      branch,
+      tree,
+      docs,
+      apiError: apiError ? apiError.message : null,
+      syncedAt: Date.now(),
+    };
+  }
+
+  /* ================= 本地缓存 ================= */
+  function cacheKey(target) {
+    return `repo-nav:v${CACHE_VERSION}:${target.owner}/${target.repo}`;
+  }
+  function readCache(target) {
+    try {
+      const raw = localStorage.getItem(cacheKey(target));
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || obj.version !== CACHE_VERSION || !obj.view || !Array.isArray(obj.view.files)) return null;
+      return obj.view;
+    } catch (err) { return null; }
+  }
+  function writeCache(target, view) {
+    try {
+      const slim = {
+        owner: view.owner, repo: view.repo, branch: view.branch,
+        meta: view.meta ? { description: view.meta.description, default_branch: view.meta.default_branch } : null,
+        files: view.files,
+        syncedAt: view.syncedAt,
+        fromReadmeOnly: view.fromReadmeOnly,
+      };
+      localStorage.setItem(cacheKey(target), JSON.stringify({ version: CACHE_VERSION, view: slim }));
+    } catch (err) { /* 存储不可用时忽略 */ }
+  }
+
+  /* ================= 渲染 ================= */
+  function metaChip(text) {
+    return make('span', 'meta-chip', text);
+  }
+
+  function renderHero() {
+    const view = state.view;
+    const target = state.target || CONFIG;
+    const owner = (view && view.owner) || target.owner;
+    const repo = (view && view.repo) || target.repo;
+    $('#repoOwner').textContent = owner + ' /';
+    $('#repoName').textContent = repo;
+    $('#repoLink').href = `https://github.com/${owner}/${repo}`;
+    document.title = `${repo} · 仓库导航`;
+    const branchEl = $('#branchChip');
+    const descEl = $('#heroDesc');
+    const metaEl = $('#heroMeta');
+    metaEl.innerHTML = '';
+    if (view) {
+      branchEl.hidden = false;
+      branchEl.textContent = view.branch;
+      const desc = view.meta && view.meta.description;
+      descEl.textContent = desc || '从 GitHub 仓库自动同步的文件导航，点击卡片即可打开对应文件。';
+      const described = view.files.filter((f) => f.description).length;
+      metaEl.append(
+        metaChip(`共 ${view.files.length} 个文件`),
+        metaChip(`${described} 个含描述`),
+        metaChip(`同步于 ${formatTime(view.syncedAt)}`)
+      );
+    } else {
+      branchEl.hidden = true;
+      descEl.textContent = '从 GitHub 仓库自动同步的文件导航，点击卡片即可打开对应文件。';
+    }
+  }
+
+  function renderBanner() {
+    const el = $('#banner');
+    if (!state.error || !state.view) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = '';
+    const icon = make('span', 'banner-icon');
+    icon.innerHTML = ICON.warn;
+    const text = make('div', 'banner-text');
+    if (state.view.fromReadmeOnly) {
+      text.textContent = `无法获取仓库文件列表（${state.error}），当前仅根据 Markdown 文档中的记录生成导航。`;
+    } else {
+      text.textContent = `同步失败：${state.error}。当前显示的是上次缓存的数据。`;
+    }
+    const retry = make('button', 'btn small', '重试');
+    retry.type = 'button';
+    retry.addEventListener('click', () => sync(true));
+    el.append(icon, text, retry);
+  }
+
+  function buildSkeleton() {
+    const card = make('div', 'card skeleton');
+    card.innerHTML = `
+      <div class="sk-top"><div class="sk sk-icon"></div><div class="sk-lines"><div class="sk sk-line w60"></div><div class="sk sk-line w35"></div></div></div>
+      <div class="sk sk-line w90"></div>
+      <div class="sk sk-line w75"></div>
+      <div class="sk-foot"><div class="sk sk-pill"></div><div class="sk sk-line w20"></div></div>`;
+    return card;
+  }
+
+  function buildCard(file, view) {
+    const card = make('article', 'card');
+    const main = make('a', 'card-main');
+    main.href = encodePath(file.path);
+    main.target = '_blank';
+    main.rel = 'noopener';
+    main.title = `打开 ${file.path}`;
+    main.setAttribute('aria-label', `打开 ${file.path}`);
+
+    const body = make('div', 'card-body');
+    const top = make('div', 'card-top');
+    const icon = make('div', 'file-icon ' + file.type.cls);
+    icon.innerHTML = ICON[file.type.cls] || ICON.default;
+    const titleWrap = make('div', 'card-title-wrap');
+    const nameEl = make('div', 'card-name', file.name);
+    nameEl.title = file.path;
+    titleWrap.appendChild(nameEl);
+    if (file.dir) titleWrap.appendChild(make('div', 'card-dir', file.dir + '/'));
+    top.append(icon, titleWrap);
+    body.appendChild(top);
+
+    const desc = make('p', 'card-desc' + (file.description ? '' : ' empty'), file.description || '暂无描述');
+    if (file.description) desc.title = file.description;
+    body.appendChild(desc);
+
+    const foot = make('div', 'card-foot');
+    foot.appendChild(make('span', 'tag', file.type.label));
+    if (file.size != null) foot.appendChild(make('span', 'card-size', formatBytes(file.size)));
+    const hint = make('span', 'open-hint');
+    hint.innerHTML = '打开 ' + ICON.arrow;
+    foot.appendChild(hint);
+    body.appendChild(foot);
+
+    const gh = make('a', 'card-gh');
+    gh.href = `https://github.com/${view.owner}/${view.repo}/blob/${encodeURIComponent(view.branch)}/${encodePath(file.path)}`;
+    gh.target = '_blank';
+    gh.rel = 'noopener';
+    gh.title = '在 GitHub 查看';
+    gh.setAttribute('aria-label', '在 GitHub 查看');
+    gh.innerHTML = ICON.ghArrow;
+
+    card.append(main, body, gh);
+    return card;
+  }
+
+  function buildStatePanel(opts) {
+    const panel = make('div', 'state-panel');
+    const icon = make('div', 'state-icon' + (opts.error ? ' error' : ''));
+    icon.innerHTML = opts.icon || ICON.search;
+    panel.append(icon, make('div', 'state-title', opts.title));
+    if (opts.desc) panel.appendChild(make('div', 'state-desc', opts.desc));
+    if (opts.actionText) {
+      const btn = make('button', 'btn small', opts.actionText);
+      btn.type = 'button';
+      btn.addEventListener('click', opts.onAction);
+      panel.appendChild(btn);
+    }
+    return panel;
+  }
+
+  function renderCards() {
+    const wrap = $('#cards');
+    const countEl = $('#sectionCount');
+    const view = state.view;
+    wrap.innerHTML = '';
+
+    if (!view) {
+      countEl.textContent = '';
+      if (state.error) {
+        wrap.appendChild(buildStatePanel({
+          error: true,
+          icon: ICON.warn,
+          title: '同步失败',
+          desc: state.error,
+          actionText: '重新同步',
+          onAction: () => sync(true),
+        }));
+        return;
+      }
+      for (let i = 0; i < 3; i++) wrap.appendChild(buildSkeleton());
+      return;
+    }
+
+    const q = state.query.trim().toLowerCase();
+    const all = view.files;
+    const list = q ? all.filter((f) =>
+      f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q) || f.description.toLowerCase().includes(q)
+    ) : all;
+    countEl.textContent = q ? `匹配 ${list.length} / ${all.length} 个文件` : `共 ${all.length} 个文件`;
+
+    if (!list.length) {
+      if (!all.length) {
+        wrap.appendChild(buildStatePanel({
+          icon: ICON.doc,
+          title: '仓库里还没有可显示的文件',
+          desc: '往仓库上传文件后，点击右上角「同步」即可刷新导航。',
+        }));
+      } else {
+        wrap.appendChild(buildStatePanel({
+          icon: ICON.search,
+          title: `没有找到包含「${state.query.trim()}」的文件`,
+          desc: '试试其他关键词，或清空搜索条件查看全部文件。',
+          actionText: '清空搜索',
+          onAction: () => {
+            const input = $('#searchInput');
+            input.value = '';
+            state.query = '';
+            renderCards();
+            input.focus();
+          },
+        }));
+      }
+      return;
+    }
+
+    for (const f of list) wrap.appendChild(buildCard(f, view));
+  }
+
+  function renderFooter() {
+    const el = $('#footerSync');
+    if (state.view) {
+      el.textContent = `上次同步：${new Date(state.view.syncedAt).toLocaleString('zh-CN', { hour12: false })}`;
+    } else {
+      el.textContent = '';
+    }
+  }
+
+  function updateSyncState() {
+    const el = $('#syncState');
+    const txt = $('#syncStateText');
+    el.classList.remove('loading', 'error');
+    if (state.loading) {
+      el.classList.add('loading');
+      txt.textContent = '正在同步…';
+    } else if (state.error) {
+      el.classList.add('error');
+      txt.textContent = state.view ? (state.view.fromReadmeOnly ? '部分同步 · 仅 Markdown' : '同步失败 · 显示缓存') : '同步失败';
+    } else if (state.view) {
+      txt.textContent = '已同步 ' + formatTime(state.view.syncedAt);
+    } else {
+      txt.textContent = '准备同步';
+    }
+  }
+
+  function updateRefreshBtn() {
+    const btn = $('#refreshBtn');
+    btn.disabled = state.loading;
+    btn.classList.toggle('spinning', state.loading);
+    $('#refreshLabel').textContent = state.loading ? '同步中…' : '同步';
+  }
+
+  function renderAll() {
+    renderHero();
+    renderBanner();
+    renderCards();
+    renderFooter();
+    updateSyncState();
+    updateRefreshBtn();
+  }
+
+  /* ================= 同步流程 ================= */
+  async function sync(force) {
+    if (state.loading) return;
+    if (!state.target) state.target = detectTarget();
+    state.loading = true;
+    state.error = null;
+    updateSyncState();
+    updateRefreshBtn();
+    if (!state.view) renderCards();
+    try {
+      const data = await fetchRepoData(state.target);
+      const view = buildView(data, state.target);
+      state.view = view;
+      writeCache(state.target, view);
+      state.error = data.apiError || null;
+    } catch (err) {
+      state.error = (err && err.message) || '同步失败';
+    }
+    state.loading = false;
+    renderAll();
+  }
+
+  async function init() {
+    state.target = detectTarget();
+    const cached = readCache(state.target);
+    if (cached) state.view = cached;
+    bindEvents();
+    renderAll();
+    if (cached && Date.now() - cached.syncedAt < CACHE_TTL) return;
+    await sync(false);
+  }
+
+  function bindEvents() {
+    $('#refreshBtn').addEventListener('click', () => sync(true));
+    const searchInput = $('#searchInput');
+    searchInput.addEventListener('input', () => {
+      state.query = searchInput.value;
+      renderCards();
+    });
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (e.key === 'Escape' && e.target === searchInput) {
+          searchInput.value = '';
+          state.query = '';
+          renderCards();
+          searchInput.blur();
+        }
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInput.focus();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.view &&
+          Date.now() - state.view.syncedAt >= CACHE_TTL && !state.loading) {
+        sync(false);
+      }
+    });
+  }
+
+  // 解析器挂载到全局，便于调试或自动化测试
+  globalThis.__repoNav = {
+    parseMarkdownDoc, findRefsInLine, cleanDescription, isFileRef, normalizeRef,
+    buildKnown, resolveToken, buildView, formatBytes, isExcludedPath, detectTarget,
+  };
+  if (typeof window !== 'undefined') init();
+})();
+</script>
+</body>
+</html>
